@@ -4,6 +4,7 @@
 import AppKit
 import DockKit
 import Foundation
+import GestureKit
 import KeyKit
 import os.log
 
@@ -289,10 +290,10 @@ extension GestureButtonTransformer: EventTransformer {
             break
 
         case .spaceLeft:
-            try postSymbolicHotKey(.spaceLeft)
+            try switchSpace(.left)
 
         case .spaceRight:
-            try postSymbolicHotKey(.spaceRight)
+            try switchSpace(.right)
 
         case .missionControl:
             missionControl()

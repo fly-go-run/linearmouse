@@ -79,3 +79,16 @@ final class GestureKitTests: XCTestCase {
         )
     }
 }
+
+final class DockSwipeGestureTests: XCTestCase {
+    func testDockSwipeCarriesHIDEvent() throws {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 else {
+            throw XCTSkip("Dock swipes are only built on macOS 27")
+        }
+        let event = try XCTUnwrap(GestureEvent(dockSwipeDirection: .left))
+        XCTAssertEqual(event.cgEvents.count, 5)
+        for cgEvent in event.cgEvents {
+            XCTAssertEqual(cgEvent.type.rawValue, 30)
+        }
+    }
+}

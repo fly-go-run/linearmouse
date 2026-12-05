@@ -505,10 +505,10 @@ extension ButtonActionExecutor {
             return
 
         case .arg0(.missionControlSpaceLeft):
-            try postSymbolicHotKey(.spaceLeft)
+            try switchSpace(.left)
 
         case .arg0(.missionControlSpaceRight):
-            try postSymbolicHotKey(.spaceRight)
+            try switchSpace(.right)
 
         case .arg0(.missionControl):
             missionControl()
