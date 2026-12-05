@@ -4,51 +4,88 @@
 import CoreGraphics
 import Foundation
 
-/// A horizontal Dock swipe, the event a three-finger trackpad swipe sends to switch Spaces.
+/// Plays a horizontal Dock swipe, the gesture a three-finger trackpad swipe sends to switch Spaces.
 ///
 /// Unlike the "Move left/right a space" hot keys, a Dock swipe can start while a Space transition is still
-/// animating, so repeated presses chain like repeated trackpad flicks instead of being dropped.
+/// animating, so repeated presses chain like repeated trackpad flicks instead of being dropped. The swipe is
+/// spread over a few frames and released at a trackpad-like speed so the Dock animates the transition the
+/// same way it does for a real swipe.
 ///
 /// Since macOS 27 the Dock reads these swipes from the IOHIDEvent attached to the CGEvent and ignores the
 /// gesture CGEvent fields, so the IOHIDEvent is built with private IOKit functions and stored into the
-/// CGEvent's event record. The record layout is only verified on macOS 27; other versions return nil so
+/// CGEvent's event record. The record layout is only verified on macOS 27; elsewhere `shared` is nil so
 /// callers can fall back to the hot keys.
-public extension GestureEvent {
-    enum DockSwipeDirection: Sendable {
+public final class DockSwipe: @unchecked Sendable {
+    public enum Direction: Sendable {
         /// Move to the Space on the left.
         case left
         /// Move to the Space on the right.
         case right
     }
 
-    convenience init?(dockSwipeDirection direction: DockSwipeDirection) {
-        guard let api = DockSwipeAPI.shared else {
-            return nil
-        }
+    public static let shared: DockSwipe? = DockSwipeAPI.shared.map(DockSwipe.init)
 
-        // Positive progress moves towards the Space on the left.
-        let sign: Double = direction == .left ? 1 : -1
-        let step = 0.02 * sign
+    /// Roughly an 80 ms flick covering a fifth of a Space, then released.
+    private static let frameCount = 10
+    private static let frameInterval = DispatchTimeInterval.milliseconds(8)
+    private static let progressPerFrame = 0.02
+    private static let releaseVelocity = 2.0
 
-        // A short flick: a few small moves followed by a fast release, like a quick three-finger swipe.
-        let moves: [(CGSGesturePhase, Double)] = [(.began, 1), (.changed, 2), (.changed, 3), (.changed, 4)]
-        var cgEvents: [CGEvent] = []
-        for (phase, distance) in moves {
-            guard let event = api.makeEvent(phase: phase, progress: step * distance, velocity: nil) else {
-                return nil
+    private let api: DockSwipeAPI
+    private let queue = DispatchQueue(label: "GestureKit.DockSwipe", qos: .userInteractive)
+
+    // Accessed on `queue` only.
+    private var timer: DispatchSourceTimer?
+    private var sign = 0.0
+    private var frame = 0
+
+    private init(api: DockSwipeAPI) {
+        self.api = api
+    }
+
+    /// Starts a swipe. A swipe still in progress is released first, so the new one chains after it.
+    public func swipe(_ direction: Direction) {
+        queue.async { [self] in
+            if timer != nil {
+                release()
             }
-            cgEvents.append(event)
-        }
-        guard let ended = api.makeEvent(phase: .ended, progress: step * 4, velocity: 200 * sign) else {
-            return nil
-        }
-        cgEvents.append(ended)
 
-        self.init(cgEvents: cgEvents)
+            // Positive progress moves towards the Space on the left.
+            sign = direction == .left ? 1 : -1
+            frame = 0
+            post(.began)
+
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + Self.frameInterval, repeating: Self.frameInterval)
+            timer.setEventHandler { [self] in
+                if frame + 1 < Self.frameCount {
+                    post(.changed)
+                } else {
+                    release()
+                }
+            }
+            self.timer = timer
+            timer.resume()
+        }
+    }
+
+    private func release() {
+        timer?.cancel()
+        timer = nil
+        post(.ended)
+    }
+
+    private func post(_ phase: CGSGesturePhase) {
+        if phase != .ended {
+            frame += 1
+        }
+        let progress = Double(frame) * Self.progressPerFrame * sign
+        let velocity = phase == .ended ? Self.releaseVelocity * sign : nil
+        api.makeEvent(phase: phase, progress: progress, velocity: velocity)?.post(tap: .cgSessionEventTap)
     }
 }
 
-private final class DockSwipeAPI: @unchecked Sendable {
+final class DockSwipeAPI: @unchecked Sendable {
     private typealias CreateFn = @convention(c) (CFAllocator?, UInt32, UInt64, UInt32) -> UnsafeMutableRawPointer?
     private typealias SetIntegerFn = @convention(c) (UnsafeMutableRawPointer, UInt32, CFIndex) -> Void
     private typealias SetFloatFn = @convention(c) (UnsafeMutableRawPointer, UInt32, Double) -> Void
