@@ -85,7 +85,7 @@ final class DockSwipeGestureTests: XCTestCase {
         guard let api = DockSwipeAPI.shared else {
             throw XCTSkip("Dock swipes are only built on macOS 27")
         }
-        let event = try XCTUnwrap(api.makeEvent(phase: .ended, progress: 0.2, velocity: 2))
+        let event = try XCTUnwrap(api.makeEvent(phase: .ended, progress: 0.2, delta: 0, velocity: 3.9))
         XCTAssertEqual(event.type.rawValue, 30)
         XCTAssertNotNil(DockSwipe.shared)
     }

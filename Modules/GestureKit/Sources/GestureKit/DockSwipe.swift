@@ -25,11 +25,11 @@ public final class DockSwipe: @unchecked Sendable {
 
     public static let shared: DockSwipe? = DockSwipeAPI.shared.map(DockSwipe.init)
 
-    /// Roughly an 80 ms flick covering a fifth of a Space, then released.
-    private static let frameCount = 10
+    /// Per-frame progress of a quick three-finger trackpad swipe, recorded on macOS 27: the trackpad reports
+    /// every 8 ms, speeds up then slows down, and releases at about a fifth of a Space at a velocity near 4.
+    private static let frameDeltas = [0.020, 0.025, 0.035, 0.040, 0.038, 0.032, 0.026]
     private static let frameInterval = DispatchTimeInterval.milliseconds(8)
-    private static let progressPerFrame = 0.02
-    private static let releaseVelocity = 2.0
+    private static let releaseVelocity = 3.9
 
     private let api: DockSwipeAPI
     private let queue = DispatchQueue(label: "GestureKit.DockSwipe", qos: .userInteractive)
@@ -38,6 +38,7 @@ public final class DockSwipe: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var sign = 0.0
     private var frame = 0
+    private var progress = 0.0
 
     private init(api: DockSwipeAPI) {
         self.api = api
@@ -53,12 +54,13 @@ public final class DockSwipe: @unchecked Sendable {
             // Positive progress moves towards the Space on the left.
             sign = direction == .left ? 1 : -1
             frame = 0
+            progress = 0
             post(.began)
 
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + Self.frameInterval, repeating: Self.frameInterval)
             timer.setEventHandler { [self] in
-                if frame + 1 < Self.frameCount {
+                if frame < Self.frameDeltas.count {
                     post(.changed)
                 } else {
                     release()
@@ -76,12 +78,15 @@ public final class DockSwipe: @unchecked Sendable {
     }
 
     private func post(_ phase: CGSGesturePhase) {
+        var delta = 0.0
         if phase != .ended {
+            delta = Self.frameDeltas[frame] * sign
             frame += 1
+            progress += delta
         }
-        let progress = Double(frame) * Self.progressPerFrame * sign
         let velocity = phase == .ended ? Self.releaseVelocity * sign : nil
-        api.makeEvent(phase: phase, progress: progress, velocity: velocity)?.post(tap: .cgSessionEventTap)
+        api.makeEvent(phase: phase, progress: progress, delta: delta, velocity: velocity)?
+            .post(tap: .cgSessionEventTap)
     }
 }
 
@@ -144,13 +149,14 @@ final class DockSwipeAPI: @unchecked Sendable {
         }
     }
 
-    func makeEvent(phase: CGSGesturePhase, progress: Double, velocity: Double?) -> CGEvent? {
+    func makeEvent(phase: CGSGesturePhase, progress: Double, delta: Double, velocity: Double?) -> CGEvent? {
         guard let hidEvent = create(nil, Self.dockSwipeType, 0, UInt32(phase.rawValue) << Self.phaseShift) else {
             return nil
         }
         setInteger(hidEvent, Self.field(Self.dockSwipeType, 1), Self.dockSwipeMotionHorizontal)
         setInteger(hidEvent, Self.field(Self.dockSwipeType, 5), Self.gestureFlavorDockPrimary)
         setFloat(hidEvent, Self.field(Self.dockSwipeType, 2), progress)
+        setFloat(hidEvent, Self.field(Self.dockSwipeType, 3), delta)
 
         if let velocity, let velocityEvent = create(nil, Self.velocityType, 0, 0) {
             setFloat(velocityEvent, Self.field(Self.velocityType, 0), velocity)
