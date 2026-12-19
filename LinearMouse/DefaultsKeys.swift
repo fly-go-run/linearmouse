@@ -74,6 +74,8 @@ enum PointerLocationTriggerModifier: String, CaseIterable, Codable, Defaults.Ser
     }
 }
 
+extension Scheme.Scrolling.Smoothed: Defaults.Serializable {}
+
 extension Defaults.Keys {
     static let showInMenuBar = Key<Bool>("showInMenuBar", default: true)
     static let menuBarVisibilityMode = Key<MenuBarVisibilityMode>("menuBarVisibilityMode", default: .always)
@@ -96,4 +98,11 @@ extension Defaults.Keys {
     static let bypassEventsFromOtherApplications = Key("bypassEventsFromOtherApplications", default: false)
 
     static let verbosedLoggingOn = Key("verbosedLoggingOn", default: false)
+
+    /// Hand-tuned values to return to from a level, keyed by scrolling direction.
+    static let customFastScrollSettings = Key<[String: Scheme.Scrolling.Smoothed]>(
+        "customFastScrollSettings",
+        default: [:]
+    )
+    static let customGlideSettings = Key<[String: Scheme.Scrolling.Smoothed]>("customGlideSettings", default: [:])
 }

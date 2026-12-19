@@ -614,8 +614,7 @@ final class SmoothedScrollingEngineTests: XCTestCase {
 
     func testValuesJustAboveLowerBoundStayOnLegacyPath() {
         // A value just above the lower bound must NOT trip the ==lowerBound
-        // short-circuit. This locks the equality so a future change to <= (or a
-        // shifted lowerBound) is caught instead of silently widening the bypass.
+        // short-circuit: the curve and the carry fade out, they don't vanish.
         let tuning = SmoothedScrollingEngine.AxisTuning(
             configuration: .init(
                 preset: .easeInOut,
@@ -632,6 +631,110 @@ final class SmoothedScrollingEngineTests: XCTestCase {
         // inertia = 0.001: legacy decay is positive (NOT the 0 returned at
         // inertia == 0).
         XCTAssertGreaterThan(tuning.momentumDecay(for: 1.0 / 120.0), 0)
+    }
+
+    func testAccelerationAndInertiaFadeContinuouslyIntoOff() {
+        func tuning(_ value: String) -> SmoothedScrollingEngine.AxisTuning {
+            .init(configuration: .init(
+                preset: .easeInOut,
+                speed: 1,
+                acceleration: Decimal(string: value),
+                inertia: Decimal(string: value)
+            ))
+        }
+
+        let velocityOff = tuning("0").desiredVelocity(for: 36)
+        XCTAssertEqual(tuning("0.001").desiredVelocity(for: 36), velocityOff, accuracy: velocityOff * 0.01)
+        XCTAssertEqual(tuning("0.001").momentumDecay(for: 1.0 / 120), 0, accuracy: 0.01)
+
+        // No step where the fade meets the regular range either.
+        let velocityAtEdge = tuning("0.1").desiredVelocity(for: 36)
+        XCTAssertEqual(tuning("0.099").desiredVelocity(for: 36), velocityAtEdge, accuracy: velocityAtEdge * 0.01)
+        XCTAssertEqual(
+            tuning("0.099").momentumDecay(for: 1.0 / 120),
+            tuning("0.1").momentumDecay(for: 1.0 / 120),
+            accuracy: 0.01
+        )
+    }
+
+    // MARK: - High-speed damping and glide drag
+
+    func testLevelsTameFlicksWithoutChangingSlowScrolling() {
+        let current = distances(fastScroll: .fast, glide: .long)
+        let shortGlide = distances(fastScroll: .fast, glide: .short)
+        let standard = distances(fastScroll: .standard, glide: .short)
+
+        XCTAssertEqual(shortGlide.slow, current.slow, accuracy: current.slow * 0.1)
+        XCTAssertEqual(standard.slow, current.slow, accuracy: current.slow * 0.1)
+
+        XCTAssertLessThan(shortGlide.flick, current.flick * 0.85)
+        XCTAssertLessThan(standard.flick, shortGlide.flick * 0.85)
+    }
+
+    func testEveryLevelStepReducesFlickDistance() {
+        typealias Smoothed = Scheme.Scrolling.Smoothed
+        let byGlide = Smoothed.GlideLevel.allCases.map { distances(fastScroll: .fast, glide: $0).flick }
+        let bySpeed = Smoothed.FastScrollLevel.allCases.map { distances(fastScroll: $0, glide: .long).flick }
+
+        XCTAssertEqual(byGlide, byGlide.sorted())
+        XCTAssertEqual(bySpeed, bySpeed.sorted())
+        XCTAssertEqual(Set(byGlide).count, 3)
+        XCTAssertEqual(Set(bySpeed).count, 3)
+    }
+
+    func testMissingDampingAndDragMatchExplicitZero() {
+        let legacy = Scheme.Scrolling.Smoothed.Preset.easeInOut.defaultConfiguration
+        var explicit = legacy
+        explicit.highSpeedDamping = 0
+        explicit.glideDrag = 0
+
+        XCTAssertEqual(flickDistance(legacy), flickDistance(explicit))
+    }
+
+    func testGlideDragIsFrameRateIndependent() {
+        let tuning = SmoothedScrollingEngine.AxisTuning(
+            configuration: .init(preset: .easeInOut, inertia: Decimal(string: "0.1"), glideDrag: 2)
+        )
+        let oneStep = tuning.momentumVelocity(from: -10000, dt: 1.0 / 60)
+        let halfStep = tuning.momentumVelocity(from: -10000, dt: 1.0 / 120)
+        let twoSteps = tuning.momentumVelocity(from: halfStep, dt: 1.0 / 120)
+
+        XCTAssertEqual(oneStep, twoSteps, accuracy: 1e-6)
+        XCTAssertLessThan(oneStep, 0)
+    }
+
+    private func distances(
+        fastScroll: Scheme.Scrolling.Smoothed.FastScrollLevel,
+        glide: Scheme.Scrolling.Smoothed.GlideLevel
+    ) -> (slow: Double, flick: Double) {
+        var configuration = Scheme.Scrolling.Smoothed()
+        fastScroll.settings.merge(into: &configuration)
+        glide.settings.merge(into: &configuration)
+        return (distance(configuration, ticks: 8, delta: 36, interval: 0.12), flickDistance(configuration))
+    }
+
+    private func flickDistance(_ configuration: Scheme.Scrolling.Smoothed) -> Double {
+        distance(configuration, ticks: 15, delta: 180, interval: 0.015)
+    }
+
+    private func distance(
+        _ configuration: Scheme.Scrolling.Smoothed,
+        ticks: Int,
+        delta: Double,
+        interval: TimeInterval
+    ) -> Double {
+        let engine = SmoothedScrollingEngine(smoothed: .init(vertical: configuration))
+        var fed = 0
+        var total = 0.0
+        for frame in 0 ..< 720 {
+            let now = Double(frame) / 120
+            while fed < ticks, Double(fed) * interval <= now {
+                engine.feed(deltaX: 0, deltaY: delta, timestamp: now)
+                fed += 1
+            }
+            total += engine.advance(to: now + 1.0 / 120)?.deltaY ?? 0
+        }
+        return total
     }
 
     private struct TimedScrollInput {

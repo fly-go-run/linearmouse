@@ -46,6 +46,13 @@ final class SmoothedScrollingEngine {
     /// under the engine and therefore out of the module's public API surface.
     struct AxisTuning {
         private static let legacyUpperBound = 3.0
+        /// Below this, acceleration and inertia fade linearly into their "off"
+        /// behavior at 0, so the sliders have no jump next to the end stop.
+        private static let offBlendRange = 0.1
+        /// Velocity scale (px/s) of the compression at `highSpeedDamping == 1`.
+        private static let dampingReferenceVelocity = 20000.0
+        /// Distance scale (px) of the extra drag at `glideDrag == 1`.
+        private static let glideReferenceDistance = 1000.0
 
         let configuration: Scheme.Scrolling.Smoothed
 
@@ -77,6 +84,16 @@ final class SmoothedScrollingEngine {
                 .clamped(to: Scheme.Scrolling.Smoothed.inertiaRange)
         }
 
+        private var highSpeedDamping: Double {
+            (configuration.highSpeedDamping?.asTruncatedDouble ?? 0)
+                .clamped(to: Scheme.Scrolling.Smoothed.highSpeedDampingRange)
+        }
+
+        private var glideDrag: Double {
+            (configuration.glideDrag?.asTruncatedDouble ?? 0)
+                .clamped(to: Scheme.Scrolling.Smoothed.glideDragRange)
+        }
+
         func desiredVelocity(for input: Double) -> Double {
             guard input != 0 else {
                 return 0
@@ -88,8 +105,7 @@ final class SmoothedScrollingEngine {
             // acceleration == lowerBound (slider disabled): bypass the
             // rate-dependent input curve and the acceleration gain so each wheel
             // tick travels a constant distance (velocity is linear in input).
-            // The gain is already 1 here; the branch keeps the bypass explicit
-            // and the non-zero path byte-for-byte unchanged.
+            // The gain is already 1 here; the branch keeps the bypass explicit.
             let magnitude: Double
             let accelerationBoost: Double
             if acceleration == Scheme.Scrolling.Smoothed.accelerationRange.lowerBound {
@@ -98,12 +114,17 @@ final class SmoothedScrollingEngine {
             } else {
                 let normalizedMagnitude = (baseMagnitude / (baseMagnitude + 24)).clamped(to: 0 ... 1)
                 let curvedMagnitude = pow(normalizedMagnitude, profile.inputExponent)
-                magnitude = baseMagnitude * curvedMagnitude
+                let curveWeight = min(acceleration / Self.offBlendRange, 1)
+                magnitude = baseMagnitude * (1 + (curvedMagnitude - 1) * curveWeight)
                 accelerationBoost = 1 + acceleration * profile.accelerationGain
             }
 
             let speedBoost = 0.85 + speed * 0.4
-            let velocity = magnitude * profile.velocityScale * speedBoost * accelerationBoost
+            let undampedVelocity = magnitude * profile.velocityScale * speedBoost * accelerationBoost
+            // Soft compression: negligible for slow scrolling, progressively
+            // stronger for fast flicks, and never a hard cap.
+            let velocity = undampedVelocity
+                / (1 + undampedVelocity * highSpeedDamping / Self.dampingReferenceVelocity)
 
             return input.sign == .minus ? -velocity : velocity
         }
@@ -186,8 +207,7 @@ final class SmoothedScrollingEngine {
 
         func momentumDecay(for dt: TimeInterval) -> Double {
             // inertia == lowerBound (slider disabled): carry no synthetic
-            // momentum. Velocity drops to zero as soon as the wheel stops. The
-            // legacy decay formula below stays byte-for-byte unchanged.
+            // momentum. Velocity drops to zero as soon as the wheel stops.
             if inertia == Scheme.Scrolling.Smoothed.inertiaRange.lowerBound {
                 return 0
             }
@@ -200,7 +220,26 @@ final class SmoothedScrollingEngine {
             let dtScale = max(dt * 60, 0.25)
             let decay = (profile.decay + legacyInertiaBoost + extendedInertiaBoost)
                 .clamped(to: 0.72 ... decayCeiling)
+            if inertia < Self.offBlendRange {
+                // Shrink the decay time constant linearly towards 0.
+                return pow(decay, dtScale * Self.offBlendRange / inertia)
+            }
             return pow(decay, dtScale)
+        }
+
+        /// Advances momentum by `dt`. On top of the exponential decay,
+        /// `glideDrag` adds drag that grows with the square of the velocity
+        /// (dv/dt = -v/tau - v^2/D, solved exactly), so it shortens the glide of
+        /// fast flicks while slow scrolling keeps its tail.
+        func momentumVelocity(from velocity: Double, dt: TimeInterval) -> Double {
+            let decay = momentumDecay(for: dt)
+            guard decay > 0, glideDrag > 0 else {
+                return velocity * decay
+            }
+
+            let timeConstant = -dt / log(decay)
+            let dragPerVelocity = timeConstant * (1 - decay) * glideDrag / Self.glideReferenceDistance
+            return velocity * decay / (1 + abs(velocity) * dragPerVelocity)
         }
     }
 
@@ -533,7 +572,7 @@ final class SmoothedScrollingEngine {
                     : tuning.blendFactor(for: dt)
                 velocity += (desiredVelocity - velocity) * blend
             } else {
-                velocity *= tuning.momentumDecay(for: dt)
+                velocity = tuning.momentumVelocity(from: velocity, dt: dt)
             }
 
             return velocity * dt

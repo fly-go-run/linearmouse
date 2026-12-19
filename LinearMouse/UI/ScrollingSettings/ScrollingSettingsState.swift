@@ -3,6 +3,7 @@
 
 import AppKit
 import Combine
+import Defaults
 import Foundation
 import PublishedObject
 import SwiftUI
@@ -289,6 +290,50 @@ extension ScrollingSettingsState {
         }
     }
 
+    /// `nil` stands for hand-tuned values.
+    var fastScrollLevel: Scheme.Scrolling.Smoothed.FastScrollLevel? {
+        get { makeEditableSmoothedConfiguration().fastScrollLevel }
+        set {
+            let current = makeEditableSmoothedConfiguration()
+            guard newValue != current.fastScrollLevel else {
+                return
+            }
+            if current.fastScrollLevel == nil {
+                Defaults[.customFastScrollSettings][direction.rawValue] = current.fastScrollSettings
+            }
+            guard let settings = newValue?.settings ?? Defaults[.customFastScrollSettings][direction.rawValue] else {
+                return
+            }
+            updateSmoothedConfiguration { settings.merge(into: &$0) }
+        }
+    }
+
+    var offersCustomFastScroll: Bool {
+        fastScrollLevel == nil || Defaults[.customFastScrollSettings][direction.rawValue] != nil
+    }
+
+    /// `nil` stands for hand-tuned values.
+    var glideLevel: Scheme.Scrolling.Smoothed.GlideLevel? {
+        get { makeEditableSmoothedConfiguration().glideLevel }
+        set {
+            let current = makeEditableSmoothedConfiguration()
+            guard newValue != current.glideLevel else {
+                return
+            }
+            if current.glideLevel == nil {
+                Defaults[.customGlideSettings][direction.rawValue] = current.glideSettings
+            }
+            guard let settings = newValue?.settings ?? Defaults[.customGlideSettings][direction.rawValue] else {
+                return
+            }
+            updateSmoothedConfiguration { settings.merge(into: &$0) }
+        }
+    }
+
+    var offersCustomGlide: Bool {
+        glideLevel == nil || Defaults[.customGlideSettings][direction.rawValue] != nil
+    }
+
     var smoothedPreset: Scheme.Scrolling.Smoothed.Preset {
         get { currentSmoothedConfiguration?.preset ?? .defaultPreset }
         set {
@@ -345,6 +390,32 @@ extension ScrollingSettingsState {
     }
 
     var smoothedInertiaFormatter: NumberFormatter {
+        decimalFormatter(maxFractionDigits: 2)
+    }
+
+    var smoothedHighSpeedDamping: Double {
+        get { currentSmoothedConfiguration?.highSpeedDamping?.asTruncatedDouble ?? 0 }
+        set {
+            updateSmoothedConfiguration {
+                $0.highSpeedDamping = Decimal(newValue).rounded(2)
+            }
+        }
+    }
+
+    var smoothedHighSpeedDampingFormatter: NumberFormatter {
+        decimalFormatter(maxFractionDigits: 2)
+    }
+
+    var smoothedGlideDrag: Double {
+        get { currentSmoothedConfiguration?.glideDrag?.asTruncatedDouble ?? 0 }
+        set {
+            updateSmoothedConfiguration {
+                $0.glideDrag = Decimal(newValue).rounded(2)
+            }
+        }
+    }
+
+    var smoothedGlideDragFormatter: NumberFormatter {
         decimalFormatter(maxFractionDigits: 2)
     }
 
@@ -416,7 +487,9 @@ extension ScrollingSettingsState {
     }
 
     func restoreDefaultSmoothedPreset() {
-        selectSmoothedPreset(.defaultPreset)
+        var configuration = makeDefaultSmoothedConfiguration()
+        configuration.bouncing = makeEditableSmoothedConfiguration().allowsBouncing
+        setSmoothedConfiguration(configuration)
     }
 
     private func setSmoothedConfiguration(_ configuration: Scheme.Scrolling.Smoothed) {
@@ -435,7 +508,7 @@ extension ScrollingSettingsState {
     }
 
     private func makeDefaultSmoothedConfiguration() -> Scheme.Scrolling.Smoothed {
-        Scheme.Scrolling.Smoothed.Preset.defaultPreset.defaultConfiguration
+        .defaultConfiguration
     }
 
     private func selectSmoothedPreset(_ preset: Scheme.Scrolling.Smoothed.Preset) {
@@ -444,6 +517,8 @@ extension ScrollingSettingsState {
         } else {
             var configuration = preset.defaultConfiguration
             configuration.bouncing = makeEditableSmoothedConfiguration().allowsBouncing
+            configuration.highSpeedDamping = 0
+            configuration.glideDrag = 0
             setSmoothedConfiguration(configuration)
         }
     }

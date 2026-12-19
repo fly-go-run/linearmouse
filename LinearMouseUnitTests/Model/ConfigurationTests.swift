@@ -444,4 +444,35 @@ final class ConfigurationTests: XCTestCase {
 
         XCTAssertEqual(scheme.scrolling.smoothed.vertical?.bouncing, false)
     }
+
+    func testSmoothedScrollingLevelsSurviveConfigurationRoundTrip() throws {
+        typealias Smoothed = Scheme.Scrolling.Smoothed
+
+        for fastScroll in Smoothed.FastScrollLevel.allCases {
+            for glide in Smoothed.GlideLevel.allCases {
+                var smoothed = Smoothed()
+                fastScroll.settings.merge(into: &smoothed)
+                glide.settings.merge(into: &smoothed)
+
+                let decoded = try JSONDecoder().decode(Smoothed.self, from: JSONEncoder().encode(smoothed))
+                XCTAssertEqual(decoded.fastScrollLevel, fastScroll)
+                XCTAssertEqual(decoded.glideLevel, glide)
+            }
+        }
+    }
+
+    func testHandTunedSmoothedScrollingHasNoLevel() {
+        var smoothed = Scheme.Scrolling.Smoothed.defaultConfiguration
+        XCTAssertEqual(smoothed.fastScrollLevel, .standard)
+        XCTAssertEqual(smoothed.glideLevel, .standard)
+
+        smoothed.speed = 1
+        XCTAssertNil(smoothed.fastScrollLevel)
+        XCTAssertEqual(smoothed.glideLevel, .standard)
+
+        smoothed.inertia = 3
+        XCTAssertNil(smoothed.glideLevel)
+
+        XCTAssertNil(Scheme.Scrolling.Smoothed.Preset.easeInOut.defaultConfiguration.fastScrollLevel)
+    }
 }

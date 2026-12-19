@@ -1926,6 +1926,16 @@
           "description": "Set to `false` to explicitly disable inherited smoothed scrolling for this direction.",
           "type": "boolean"
         },
+        "glideDrag": {
+          "default": 0,
+          "description": "Shortens the glide after fast scrolling, from `0` (off) to `4`. Slow scrolling is barely affected.",
+          "type": "number"
+        },
+        "highSpeedDamping": {
+          "default": 0,
+          "description": "Compresses the speed of fast scrolling, from `0` (off) to `4`. Slow scrolling is barely affected.",
+          "type": "number"
+        },
         "inertia": {
           "description": "The scrolling inertia.",
           "type": "number"

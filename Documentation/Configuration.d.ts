@@ -279,6 +279,18 @@ declare namespace Scheme {
       inertia?: number;
 
       /**
+       * @description Compresses the speed of fast scrolling, from `0` (off) to `4`. Slow scrolling is barely affected.
+       * @default 0
+       */
+      highSpeedDamping?: number;
+
+      /**
+       * @description Shortens the glide after fast scrolling, from `0` (off) to `4`. Slow scrolling is barely affected.
+       * @default 0
+       */
+      glideDrag?: number;
+
+      /**
        * @description Set to `false` to avoid rubber-band overscroll when smoothed scrolling emits synthetic continuous scroll events.
        * @default true
        */

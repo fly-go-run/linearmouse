@@ -8,6 +8,10 @@ extension ScrollingSettings {
     struct SmoothedScrollingSection: View {
         @ObservedObject private var state = ScrollingSettingsState.shared
         @State private var isPresetPickerPresented = false
+        @State private var isAdvancedExpanded = false
+
+        private typealias FastScrollLevel = Scheme.Scrolling.Smoothed.FastScrollLevel
+        private typealias GlideLevel = Scheme.Scrolling.Smoothed.GlideLevel
 
         private var visiblePresets: [Scheme.Scrolling.Smoothed.Preset] {
             let recommended = Scheme.Scrolling.Smoothed.Preset.recommendedCases
@@ -16,6 +20,61 @@ extension ScrollingSettings {
         }
 
         var body: some View {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Fast scroll speed", selection: $state.fastScrollLevel) {
+                    Text("Slow").tag(FastScrollLevel?.some(.slow))
+                    Text("Standard").tag(FastScrollLevel?.some(.standard))
+                    Text("Fast").tag(FastScrollLevel?.some(.fast))
+                    if state.offersCustomFastScroll {
+                        Text("Custom").tag(FastScrollLevel?.none)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Glide", selection: $state.glideLevel) {
+                    Text("Short").tag(GlideLevel?.some(.short))
+                    Text("Standard").tag(GlideLevel?.some(.standard))
+                    Text("Long").tag(GlideLevel?.some(.long))
+                    if state.offersCustomGlide {
+                        Text("Custom").tag(GlideLevel?.none)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                if state.direction == .horizontal {
+                    Button("Copy settings from vertical") {
+                        state.scheme.scrolling.smoothed.horizontal = state.mergedScheme.scrolling.smoothed.vertical
+                    }
+                }
+
+                advancedToggle
+
+                if isAdvancedExpanded {
+                    advancedSettings
+                }
+            }
+        }
+
+        private var advancedToggle: some View {
+            Button {
+                withAnimation {
+                    isAdvancedExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(verbatim: "›")
+                        .font(.system(size: 14, weight: .semibold))
+                        .rotationEffect(.degrees(isAdvancedExpanded ? 90 : 0))
+                        .accessibility(hidden: true)
+                    Text("Advanced")
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+
+        private var advancedSettings: some View {
             VStack(alignment: .leading, spacing: 14) {
                 withDescription {
                     Text("Scrolling curve")
@@ -76,6 +135,32 @@ extension ScrollingSettings {
                     formatter: state.smoothedInertiaFormatter
                 )
 
+                sliderRow(
+                    title: "Fast scroll damping",
+                    description: "(0–4)",
+                    value: Binding(
+                        get: { state.smoothedHighSpeedDamping },
+                        set: { state.smoothedHighSpeedDamping = $0 }
+                    ),
+                    range: Scheme.Scrolling.Smoothed.highSpeedDampingRange,
+                    minimumValueLabel: "Off",
+                    maximumValueLabel: "Strong",
+                    formatter: state.smoothedHighSpeedDampingFormatter
+                )
+
+                sliderRow(
+                    title: "Glide resistance",
+                    description: "(0–4)",
+                    value: Binding(
+                        get: { state.smoothedGlideDrag },
+                        set: { state.smoothedGlideDrag = $0 }
+                    ),
+                    range: Scheme.Scrolling.Smoothed.glideDragRange,
+                    minimumValueLabel: "Off",
+                    maximumValueLabel: "Strong",
+                    formatter: state.smoothedGlideDragFormatter
+                )
+
                 Toggle(isOn: $state.smoothedBouncing) {
                     withDescription {
                         Text("Allow scroll bouncing")
@@ -83,17 +168,9 @@ extension ScrollingSettings {
                     }
                 }
 
-                HStack(spacing: 10) {
-                    Button("Restore default preset") {
-                        state.scrollingMode = .smoothed
-                        state.restoreDefaultSmoothedPreset()
-                    }
-
-                    if state.direction == .horizontal {
-                        Button("Copy settings from vertical") {
-                            state.scheme.scrolling.smoothed.horizontal = state.mergedScheme.scrolling.smoothed.vertical
-                        }
-                    }
+                Button("Restore default preset") {
+                    state.scrollingMode = .smoothed
+                    state.restoreDefaultSmoothedPreset()
                 }
             }
         }

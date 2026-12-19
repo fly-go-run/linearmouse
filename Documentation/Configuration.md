@@ -88,6 +88,9 @@ vertical and horizontal scrolling. You can choose a preset such as `easeIn`, `ea
 `easeOutQuartic`, `easeInOutQuartic`, `smooth`, or `custom`, then fine-tune `response`,
 `speed`, `acceleration`, and `inertia` as needed.
 
+If only fast scrolling feels too fast, raise `highSpeedDamping` to lower its speed or `glideDrag` to
+shorten the glide that follows it. Both range from `0` (off) to `4` and barely affect slow scrolling.
+
 Set `enabled` to `false` to explicitly disable an inherited smoothed scrolling configuration for a
 direction.
 

@@ -40,6 +40,8 @@ extension Scheme.Scrolling {
         var speed: Decimal?
         var acceleration: Decimal?
         var inertia: Decimal?
+        var highSpeedDamping: Decimal?
+        var glideDrag: Decimal?
         var bouncing: Bool?
 
         init() {}
@@ -51,6 +53,8 @@ extension Scheme.Scrolling {
             speed: Decimal? = nil,
             acceleration: Decimal? = nil,
             inertia: Decimal? = nil,
+            highSpeedDamping: Decimal? = nil,
+            glideDrag: Decimal? = nil,
             bouncing: Bool? = nil
         ) {
             self.enabled = enabled
@@ -59,6 +63,8 @@ extension Scheme.Scrolling {
             self.speed = speed
             self.acceleration = acceleration
             self.inertia = inertia
+            self.highSpeedDamping = highSpeedDamping
+            self.glideDrag = glideDrag
             self.bouncing = bouncing
         }
     }
@@ -69,6 +75,8 @@ extension Scheme.Scrolling.Smoothed {
     static let speedRange: ClosedRange<Double> = 0.0 ... 8.0
     static let accelerationRange: ClosedRange<Double> = 0.0 ... 8.0
     static let inertiaRange: ClosedRange<Double> = 0.0 ... 8.0
+    static let highSpeedDampingRange: ClosedRange<Double> = 0.0 ... 4.0
+    static let glideDragRange: ClosedRange<Double> = 0.0 ... 4.0
 
     var resolvedPreset: Preset {
         preset ?? .defaultPreset
@@ -111,6 +119,14 @@ extension Scheme.Scrolling.Smoothed {
             smoothed.inertia = inertia
         }
 
+        if let highSpeedDamping {
+            smoothed.highSpeedDamping = highSpeedDamping
+        }
+
+        if let glideDrag {
+            smoothed.glideDrag = glideDrag
+        }
+
         if let bouncing {
             smoothed.bouncing = bouncing
         }
@@ -122,6 +138,81 @@ extension Scheme.Scrolling.Smoothed {
         }
 
         merge(into: &smoothed!)
+    }
+}
+
+/// The two everyday choices in the settings. Each level owns a fixed set of
+/// fields, so picking one always produces the same feel.
+extension Scheme.Scrolling.Smoothed {
+    enum FastScrollLevel: CaseIterable {
+        case slow
+        case standard
+        case fast
+
+        var settings: Scheme.Scrolling.Smoothed {
+            let damping: Decimal
+            switch self {
+            case .slow: damping = 1
+            case .standard: damping = 0.5
+            case .fast: damping = 0
+            }
+            return .init(
+                preset: .easeInOut,
+                response: 0.42,
+                speed: 0,
+                acceleration: 0.1,
+                highSpeedDamping: damping
+            )
+        }
+    }
+
+    enum GlideLevel: CaseIterable {
+        case short
+        case standard
+        case long
+
+        var settings: Scheme.Scrolling.Smoothed {
+            let drag: Decimal
+            switch self {
+            case .short: drag = 2
+            case .standard: drag = 0.5
+            case .long: drag = 0
+            }
+            return .init(inertia: 0.1, glideDrag: drag)
+        }
+    }
+
+    static var defaultConfiguration: Self {
+        var configuration = Self(enabled: true, bouncing: true)
+        FastScrollLevel.standard.settings.merge(into: &configuration)
+        GlideLevel.standard.settings.merge(into: &configuration)
+        return configuration
+    }
+
+    /// The fields owned by `FastScrollLevel`, with missing ones resolved.
+    var fastScrollSettings: Self {
+        .init(
+            preset: resolvedPreset,
+            response: response?.rounded(2),
+            speed: speed?.rounded(2),
+            acceleration: acceleration?.rounded(2),
+            highSpeedDamping: (highSpeedDamping ?? 0).rounded(2)
+        )
+    }
+
+    /// The fields owned by `GlideLevel`, with missing ones resolved.
+    var glideSettings: Self {
+        .init(inertia: inertia?.rounded(2), glideDrag: (glideDrag ?? 0).rounded(2))
+    }
+
+    /// `nil` when the values were tuned by hand.
+    var fastScrollLevel: FastScrollLevel? {
+        FastScrollLevel.allCases.first { $0.settings.fastScrollSettings == fastScrollSettings }
+    }
+
+    /// `nil` when the values were tuned by hand.
+    var glideLevel: GlideLevel? {
+        GlideLevel.allCases.first { $0.settings.glideSettings == glideSettings }
     }
 }
 
